@@ -1,0 +1,89 @@
+From ef300fc2b0b1913c843541d6c5719f5e59d5a8e6 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 1 Jan 2027 14:09:00 +0530
+Subject: [PATCH 2/8] xtensa: esp32: link rodata to the data bus alias
+
+---
+ arch/xtensa/Kconfig                    |  8 ++++++++
+ arch/xtensa/boot/dts/esp32s3-crazy.dts |  6 +++---
+ arch/xtensa/kernel/vmlinux.lds.S       | 17 +++++++++++++++++
+ 3 files changed, 28 insertions(+), 3 deletions(-)
+
+diff --git a/arch/xtensa/Kconfig b/arch/xtensa/Kconfig
+index 059560685..fe93a2e89 100644
+--- a/arch/xtensa/Kconfig
++++ b/arch/xtensa/Kconfig
+@@ -439,6 +439,14 @@ config XTENSA_PLATFORM_XTFPGA
+ 
+ endchoice
+ 
++config ESP32_IBUS_DBUS_OFFSET
++	hex
++	depends on XTENSA_PLATFORM_ESP32
++	default 0x06000000
++	help
++	  Distance between the instruction bus and the data bus views of the
++	  same external memory on the ESP32S3.
++
+ config PLATFORM_NR_IRQS
+ 	int
+ 	default 3 if XTENSA_PLATFORM_XT2000
+diff --git a/arch/xtensa/boot/dts/esp32s3-crazy.dts b/arch/xtensa/boot/dts/esp32s3-crazy.dts
+index a2c04b39a..c5b27626c 100644
+--- a/arch/xtensa/boot/dts/esp32s3-crazy.dts
++++ b/arch/xtensa/boot/dts/esp32s3-crazy.dts
+@@ -12,7 +12,7 @@ / {
+ 	interrupt-parent = <&pic>;
+ 
+ 	chosen {
+-		bootargs = "earlycon=esp32s3uart,mmio32,0x60000000,115200n8,40000000 console=ttyS0,115200n8 root=mtd:rootfs rootfstype=cramfs ro init=/sbin/init";
++		bootargs = "console=ttyS0,115200n8 root=mtd:rootfs rootfstype=cramfs ro init=/sbin/init quiet";
+ 	};
+ 
+ 	aliases {
+@@ -53,11 +53,11 @@ soc {
+ 		interrupt-parent = <&intc>;
+ 		ranges;
+ 
+-		flash@42000000 {
++		flash@3c000000 {
+ 			#address-cells = <1>;
+ 			#size-cells = <1>;
+ 			compatible = "mtd-rom";
+-			reg = <0x42000000 0x01000000>;
++			reg = <0x3c000000 0x01000000>;
+ 			bank-width = <4>;
+ 			linux,mtd-name = "flash";
+ 			partitions {
+diff --git a/arch/xtensa/kernel/vmlinux.lds.S b/arch/xtensa/kernel/vmlinux.lds.S
+index 85c08d16b..70a37c11e 100644
+--- a/arch/xtensa/kernel/vmlinux.lds.S
++++ b/arch/xtensa/kernel/vmlinux.lds.S
+@@ -134,7 +134,24 @@ SECTIONS
+ 
+   . = ALIGN(16);
+ 
++#ifdef CONFIG_XTENSA_PLATFORM_ESP32
++  /*
++   * FLASH is visible through two buses: the instruction bus that .text runs
++   * from only supports 32-bit loads, everything else traps and is emulated.
++   * Link read-only data to its alias on the data bus where any access size
++   * works. Load addresses stay contiguous with .text.
++   */
++#undef LOAD_OFFSET
++#define LOAD_OFFSET (-CONFIG_ESP32_IBUS_DBUS_OFFSET)
++  . = ALIGN(4096);
++  . = . - CONFIG_ESP32_IBUS_DBUS_OFFSET;
+   RO_DATA(4096)
++  . = . + CONFIG_ESP32_IBUS_DBUS_OFFSET;
++#undef LOAD_OFFSET
++#define LOAD_OFFSET 0
++#else
++  RO_DATA(4096)
++#endif
+ 
+   /* Data section */
+ 
+-- 
+2.34.1
+

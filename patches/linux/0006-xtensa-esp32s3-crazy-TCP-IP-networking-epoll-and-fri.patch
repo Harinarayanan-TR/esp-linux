@@ -1,0 +1,44 @@
+From 99978b5448fc99ba284d193cb671bbfe2e1312e7 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 1 Jan 2027 15:44:59 +0530
+Subject: [PATCH 6/8] xtensa: esp32s3 crazy: TCP/IP networking, epoll and
+ friends
+
+---
+ arch/xtensa/configs/esp32s3_crazy_defconfig | 16 ++++++++++++----
+ 1 file changed, 12 insertions(+), 4 deletions(-)
+
+diff --git a/arch/xtensa/configs/esp32s3_crazy_defconfig b/arch/xtensa/configs/esp32s3_crazy_defconfig
+index ab08679e5..c6e134d3a 100644
+--- a/arch/xtensa/configs/esp32s3_crazy_defconfig
++++ b/arch/xtensa/configs/esp32s3_crazy_defconfig
+@@ -10,10 +10,6 @@ CONFIG_EXPERT=y
+ # CONFIG_SYSFS_SYSCALL is not set
+ # CONFIG_FHANDLE is not set
+ # CONFIG_BASE_FULL is not set
+-# CONFIG_EPOLL is not set
+-# CONFIG_SIGNALFD is not set
+-# CONFIG_TIMERFD is not set
+-# CONFIG_EVENTFD is not set
+ # CONFIG_SHMEM is not set
+ # CONFIG_AIO is not set
+ # CONFIG_IO_URING is not set
+@@ -95,3 +91,15 @@ CONFIG_PANIC_TIMEOUT=0
+ # CONFIG_RUNTIME_TESTING_MENU is not set
+ CONFIG_ESP32_HOT_TEXT_IRAM=y
+ CONFIG_ESP32_DATA_IRAM=y
++CONFIG_NET=y
++CONFIG_UNIX=y
++CONFIG_PACKET=y
++CONFIG_INET=y
++# CONFIG_IPV6 is not set
++# CONFIG_INET_DIAG is not set
++# CONFIG_WIRELESS is not set
++# CONFIG_ETHTOOL_NETLINK is not set
++# CONFIG_ETHERNET is not set
++# CONFIG_WLAN is not set
++CONFIG_NETDEVICES=y
++CONFIG_INET_TABLE_PERTURB_ORDER=8
+-- 
+2.34.1
+

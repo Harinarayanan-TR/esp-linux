@@ -1,0 +1,564 @@
+From 57bc05e9adb3fbb0dc1d5a17962d8148f29ad343 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 1 Jan 2027 17:00:37 +0530
+Subject: [PATCH 8/8] ESP32-S3: writable XIP flash (MTD + JFFS2), cache
+ maintenance for code in PSRAM
+
+---
+ arch/xtensa/boot/dts/esp32s3-crazy.dts      |  17 +
+ arch/xtensa/configs/esp32s3_crazy_defconfig |   4 +
+ arch/xtensa/include/asm/cacheflush.h        |  10 +-
+ arch/xtensa/kernel/esp32-hot.lds.h          |  15 +-
+ arch/xtensa/mm/init.c                       |  44 +++
+ drivers/mtd/devices/Kconfig                 |   6 +
+ drivers/mtd/devices/Makefile                |   1 +
+ drivers/mtd/devices/esp32s3-flash.c         | 358 ++++++++++++++++++++
+ 8 files changed, 439 insertions(+), 16 deletions(-)
+ create mode 100644 drivers/mtd/devices/esp32s3-flash.c
+
+diff --git a/arch/xtensa/boot/dts/esp32s3-crazy.dts b/arch/xtensa/boot/dts/esp32s3-crazy.dts
+index c5b27626c..d64722202 100644
+--- a/arch/xtensa/boot/dts/esp32s3-crazy.dts
++++ b/arch/xtensa/boot/dts/esp32s3-crazy.dts
+@@ -75,6 +75,23 @@ partition@400000 {
+ 			};
+ 		};
+ 
++		/* Same chip as above, writable: only the data partition is exposed */
++		flash@60002000 {
++			compatible = "esp,esp32s3-flash";
++			reg = <0x60002000 0x400>,	/* SPI1 */
++			      <0x600c4000 0x100>,	/* cache control */
++			      <0x3c000000 0x01000000>;
++			partitions {
++				compatible = "fixed-partitions";
++				#address-cells = <1>;
++				#size-cells = <1>;
++				partition@800000 {
++					label = "data";
++					reg = <0x00800000 0x00800000>;
++				};
++			};
++		};
++
+ 		uart0: serial@60000000 {
+ 			compatible = "esp,esp32s3-uart";
+ 			reg = <0x60000000 0x80>;
+diff --git a/arch/xtensa/configs/esp32s3_crazy_defconfig b/arch/xtensa/configs/esp32s3_crazy_defconfig
+index 71cd481de..e2f598c36 100644
+--- a/arch/xtensa/configs/esp32s3_crazy_defconfig
++++ b/arch/xtensa/configs/esp32s3_crazy_defconfig
+@@ -104,3 +104,7 @@ CONFIG_INET=y
+ CONFIG_NETDEVICES=y
+ CONFIG_INET_TABLE_PERTURB_ORDER=8
+ CONFIG_DEFAULT_HOSTNAME="esp32s3"
++CONFIG_MTD_ESP32S3_FLASH=y
++CONFIG_JFFS2_FS=y
++CONFIG_JFFS2_SUMMARY=y
++# CONFIG_JFFS2_FS_WRITEBUFFER is not set
+diff --git a/arch/xtensa/include/asm/cacheflush.h b/arch/xtensa/include/asm/cacheflush.h
+index a2b6bb542..917f22bee 100644
+--- a/arch/xtensa/include/asm/cacheflush.h
++++ b/arch/xtensa/include/asm/cacheflush.h
+@@ -147,11 +147,17 @@ void local_flush_cache_page(struct vm_area_struct *vma,
+ #define flush_icache_user_range flush_icache_range
+ 
+ /* Ensure consistency between data and instruction cache. */
++#ifdef CONFIG_ESP32_HOT_TEXT_IRAM
++/* The caches are outside of the core, in the external memory controller */
++void esp32_flush_icache_range(unsigned long start, unsigned long end);
++#define local_flush_icache_range(start, end) esp32_flush_icache_range(start, end)
++#else
+ #define local_flush_icache_range(start, end)				\
+ 	do {								\
+ 		__flush_dcache_range(start, (end) - (start));		\
+ 		__invalidate_icache_range(start,(end) - (start));	\
+ 	} while (0)
++#endif
+ 
+ #if defined(CONFIG_MMU) && (DCACHE_WAY_SIZE > PAGE_SIZE)
+ 
+@@ -167,8 +173,8 @@ extern void copy_from_user_page(struct vm_area_struct*, struct page*,
+ #define copy_to_user_page(vma, page, vaddr, dst, src, len)		\
+ 	do {								\
+ 		memcpy(dst, src, len);					\
+-		__flush_dcache_range((unsigned long) dst, len);		\
+-		__invalidate_icache_range((unsigned long) dst, len);	\
++		local_flush_icache_range((unsigned long)(dst),		\
++					 (unsigned long)(dst) + (len));	\
+ 	} while (0)
+ 
+ #define copy_from_user_page(vma, page, vaddr, dst, src, len) \
+diff --git a/arch/xtensa/kernel/esp32-hot.lds.h b/arch/xtensa/kernel/esp32-hot.lds.h
+index bf4358250..8502acdcb 100644
+--- a/arch/xtensa/kernel/esp32-hot.lds.h
++++ b/arch/xtensa/kernel/esp32-hot.lds.h
+@@ -1,4 +1,5 @@
+ /* Generated from a boot PC profile by tools/hotlist.py */
++*(.text.esp32s3_flash_busy)	/* must be here: runs while flash is unreadable */
+ *(.text.clear_page)
+ *(.text.__memset)
+ *(.text.strlen)
+@@ -1839,17 +1840,3 @@
+ *(.text.posixtimer_sigqueue_getref)
+ *(.text.__clear_open_fd)
+ *(.text.rq_offline_dl)
+-*(.text.__ns_tree_gen_id)
+-*(.text.proc_sys_init)
+-*(.text.ksys_unshare)
+-*(.text.early_init_dt_scan_memory)
+-*(.text.unpin_mountpoint)
+-*(.text.of_clk_hw_onecell_get)
+-*(.text.of_get_compatible_child)
+-*(.text.clocksource_done_booting)
+-*(.text.arch_find_n_match_cpu_physical_id)
+-*(.text.update_curr_idle)
+-*(.text.clockevents_config)
+-*(.text.__vmalloc_noprof)
+-*(.text.__dl_add)
+-*(.text.klist_iter_init)
+diff --git a/arch/xtensa/mm/init.c b/arch/xtensa/mm/init.c
+index 5113c0f1e..ecf13edfc 100644
+--- a/arch/xtensa/mm/init.c
++++ b/arch/xtensa/mm/init.c
+@@ -216,3 +216,47 @@ void __init arch_setup_zero_pages(void)
+ 	__zero_page = virt_to_page(memblock_alloc_or_panic(PAGE_SIZE, PAGE_SIZE));
+ }
+ #endif
++
++#ifdef CONFIG_ESP32_HOT_TEXT_IRAM
++#include <linux/io.h>
++#include <linux/irqflags.h>
++
++#define ESP32S3_EXTMEM		0x600c4000
++#define DCACHE_SYNC_CTRL	0x28
++#define ICACHE_SYNC_CTRL	0x88
++#define SYNC_ADDR		0x04	/* from the respective SYNC_CTRL */
++#define SYNC_LINES		0x08
++#define DCACHE_LINE		64
++#define ICACHE_LINE		32
++#define PSRAM_START		0x3d800000
++#define PSRAM_END		0x3e000000
++
++static void esp32_cache_sync(u32 reg, u32 op, u32 done, u32 start, u32 end, u32 line)
++{
++	void __iomem *p = (void __iomem *)(ESP32S3_EXTMEM + reg);
++
++	start = round_down(start, line);
++	writel(start, p + SYNC_ADDR);
++	writel(DIV_ROUND_UP(end - start, line), p + SYNC_LINES);
++	writel(op, p);
++	while (!(readl(p) & done))
++		cpu_relax();
++}
++
++/* Make code that was written to PSRAM visible on the instruction bus */
++void esp32_flush_icache_range(unsigned long start, unsigned long end)
++{
++	unsigned long flags;
++
++	/* Flash is never written through the cache, internal SRAM isn't cached */
++	if (start < PSRAM_START || end > PSRAM_END || end <= start)
++		return;
++
++	local_irq_save(flags);
++	esp32_cache_sync(DCACHE_SYNC_CTRL, BIT(1), BIT(3), start, end, DCACHE_LINE);
++	esp32_cache_sync(ICACHE_SYNC_CTRL, BIT(0), BIT(1),
++			 start + CONFIG_ESP32_IBUS_DBUS_OFFSET,
++			 end + CONFIG_ESP32_IBUS_DBUS_OFFSET, ICACHE_LINE);
++	local_irq_restore(flags);
++}
++#endif
+diff --git a/drivers/mtd/devices/Kconfig b/drivers/mtd/devices/Kconfig
+index e518dfeee..5c837c355 100644
+--- a/drivers/mtd/devices/Kconfig
++++ b/drivers/mtd/devices/Kconfig
+@@ -3,6 +3,12 @@ menu "Self-contained MTD device drivers"
+ 	depends on MTD!=n
+ 	depends on HAS_IOMEM
+ 
++config MTD_ESP32S3_FLASH
++	bool "ESP32-S3 main flash, writable while executing in place"
++	depends on ESP32_HOT_TEXT_IRAM
++	help
++	  Gives write access to the flash that the kernel itself runs from.
++
+ config MTD_PMC551
+ 	tristate "Ramix PMC551 PCI Mezzanine RAM card support"
+ 	depends on PCI
+diff --git a/drivers/mtd/devices/Makefile b/drivers/mtd/devices/Makefile
+index 9fe4ce9cf..e04be8f69 100644
+--- a/drivers/mtd/devices/Makefile
++++ b/drivers/mtd/devices/Makefile
+@@ -22,3 +22,4 @@ obj-$(CONFIG_MTD_INTEL_DG)	+= mtd_intel_dg.o
+ 
+ 
+ CFLAGS_docg3.o			+= -I$(src)
++obj-$(CONFIG_MTD_ESP32S3_FLASH)	+= esp32s3-flash.o
+diff --git a/drivers/mtd/devices/esp32s3-flash.c b/drivers/mtd/devices/esp32s3-flash.c
+new file mode 100644
+index 000000000..6d5253966
+--- /dev/null
++++ b/drivers/mtd/devices/esp32s3-flash.c
+@@ -0,0 +1,358 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * ESP32-S3 in-package/main SPI NOR flash, written through the SPI1 controller
++ * while the kernel executes in place from the very same chip.
++ *
++ * The flash can't be read while it programs or erases.  Everything that runs
++ * in that window is esp32s3_flash_busy(): it is linked into internal SRAM (see
++ * esp32-hot.lds.h), calls nothing and has interrupts off.  PSRAM is a separate
++ * chip on the bus and stays accessible.  Erase is suspended every few
++ * milliseconds to let interrupts and the rest of the system run.
++ */
++#include <linux/delay.h>
++#include <linux/io.h>
++#include <linux/module.h>
++#include <linux/mod_devicetable.h>
++#include <linux/mtd/mtd.h>
++#include <linux/mtd/partitions.h>
++#include <linux/mutex.h>
++#include <linux/platform_device.h>
++#include <linux/property.h>
++#include <linux/sched.h>
++#include <linux/slab.h>
++
++#define SPI_CMD			0x00
++#define   SPI_CMD_USR		BIT(18)
++#define SPI_ADDR		0x04
++#define SPI_CTRL		0x08
++#define   SPI_CTRL_WP_HIGH	BIT(21)
++#define   SPI_CTRL_D_POL	BIT(19)
++#define   SPI_CTRL_Q_POL	BIT(18)
++#define SPI_CLOCK		0x14
++#define SPI_USER		0x18
++#define   SPI_USER_COMMAND	BIT(31)
++#define   SPI_USER_ADDR		BIT(30)
++#define   SPI_USER_MISO		BIT(28)
++#define   SPI_USER_MOSI		BIT(27)
++#define   SPI_USER_CS_SETUP	BIT(7)
++#define   SPI_USER_CS_HOLD	BIT(6)
++#define   SPI_USER_BASE		(SPI_USER_COMMAND | SPI_USER_CS_SETUP | SPI_USER_CS_HOLD)
++#define SPI_USER1		0x1c
++#define SPI_USER2		0x20
++#define SPI_MOSI_DLEN		0x24
++#define SPI_MISO_DLEN		0x28
++#define SPI_W0			0x58
++#define SPI_TIMING_CALI		0xa8
++#define SPI_DDR			0xe0
++
++#define SPI_OP(op)		((7u << 28) | (op))
++#define SPI_FIFO		64
++
++#define DCACHE_SYNC_CTRL	0x28
++#define   DCACHE_INVALIDATE	BIT(0)
++#define   DCACHE_SYNC_DONE	BIT(3)
++#define DCACHE_SYNC_ADDR	0x2c
++#define DCACHE_SYNC_LINES	0x30
++#define DCACHE_LINE		64
++
++#define OP_PP			0x02
++#define OP_RDSR			0x05
++#define   SR_WIP		BIT(0)
++#define   SR_WEL		BIT(1)
++#define OP_WREN			0x06
++#define OP_BE_32K		0x52
++#define OP_SUSPEND		0x75
++#define OP_RESUME		0x7a
++#define OP_RDID			0x9f
++
++#define FLASH_ERASE_SIZE	SZ_32K
++#define FLASH_PAGE		256
++#define ERASE_SLICE_US		4000
++#define ERASE_SLICES_MAX	1000
++#define CYCLES_PER_US		240
++
++struct esp32s3_flash {
++	struct mtd_info mtd;
++	struct mutex lock;
++	void __iomem *spi;
++	void __iomem *cache;
++	void __iomem *mem;	/* flash through the data cache */
++};
++
++/*
++ * Start op and wait for the flash to be readable again.  If it takes longer
++ * than limit cycles then suspend the operation.
++ * Returns the last status: SR_WIP is set if the operation was suspended.
++ *
++ * Runs from internal SRAM, interrupts are off.  Must not call anything.
++ */
++noinline u32 esp32s3_flash_busy(void __iomem *spi, u32 user, u32 op, u32 limit);
++noinline u32 esp32s3_flash_busy(void __iomem *spi, u32 user, u32 op, u32 limit)
++{
++	u32 start = get_ccount(), suspended = 0;
++
++	__raw_writel(user, spi + SPI_USER);
++	__raw_writel(op, spi + SPI_USER2);
++	mb();
++	__raw_writel(SPI_CMD_USR, spi + SPI_CMD);
++	mb();
++	while (__raw_readl(spi + SPI_CMD) & SPI_CMD_USR)
++		mb();
++
++	for (;;) {
++		__raw_writel(SPI_USER_BASE | SPI_USER_MISO, spi + SPI_USER);
++		__raw_writel(SPI_OP(OP_RDSR), spi + SPI_USER2);
++		mb();
++		__raw_writel(SPI_CMD_USR, spi + SPI_CMD);
++		mb();
++		while (__raw_readl(spi + SPI_CMD) & SPI_CMD_USR)
++			mb();
++		if (!(__raw_readl(spi + SPI_W0) & SR_WIP))
++			return suspended;
++
++		if (limit && !suspended && get_ccount() - start > limit) {
++			__raw_writel(SPI_USER_BASE, spi + SPI_USER);
++			__raw_writel(SPI_OP(OP_SUSPEND), spi + SPI_USER2);
++			mb();
++			__raw_writel(SPI_CMD_USR, spi + SPI_CMD);
++			mb();
++			while (__raw_readl(spi + SPI_CMD) & SPI_CMD_USR)
++				mb();
++			suspended = SR_WIP;
++		}
++	}
++}
++
++/* Status register 2 tells a finished erase from a suspended one */
++#define OP_RDSR2		0x35
++#define   SR2_SUS		BIT(7)
++
++static void flash_cmd(struct esp32s3_flash *f, u32 user, u8 op)
++{
++	u32 v;
++
++	writel(SPI_USER_BASE | user, f->spi + SPI_USER);
++	writel(SPI_OP(op), f->spi + SPI_USER2);
++	writel(SPI_CMD_USR, f->spi + SPI_CMD);
++	while ((v = readl(f->spi + SPI_CMD)) & SPI_CMD_USR)
++		cpu_relax();
++}
++
++static u32 flash_read_reg(struct esp32s3_flash *f, u8 op, unsigned int bytes)
++{
++	writel(bytes * 8 - 1, f->spi + SPI_MISO_DLEN);
++	flash_cmd(f, SPI_USER_MISO, op);
++	return readl(f->spi + SPI_W0) & GENMASK(bytes * 8 - 1, 0);
++}
++
++/* The mode can't be assumed: ROM and boot loader leave SPI1 as they used it */
++static void flash_setup(struct esp32s3_flash *f)
++{
++	writel(SPI_CTRL_WP_HIGH | SPI_CTRL_D_POL | SPI_CTRL_Q_POL, f->spi + SPI_CTRL);
++	writel((7 << 16) | (3 << 8) | 7, f->spi + SPI_CLOCK);	/* core clock / 8 */
++	writel(23 << 26, f->spi + SPI_USER1);
++	writel(0, f->spi + SPI_TIMING_CALI);
++	writel(0, f->spi + SPI_DDR);
++}
++
++static int flash_write_enable(struct esp32s3_flash *f)
++{
++	flash_cmd(f, 0, OP_WREN);
++	return flash_read_reg(f, OP_RDSR, 1) & SR_WEL ? 0 : -EIO;
++}
++
++static u32 flash_busy(struct esp32s3_flash *f, u32 user, u8 op, u32 limit_us)
++{
++	unsigned long flags;
++	u32 ret;
++
++	writel(7, f->spi + SPI_MISO_DLEN);
++	local_irq_save(flags);
++	ret = esp32s3_flash_busy(f->spi, SPI_USER_BASE | user, SPI_OP(op),
++				 limit_us * CYCLES_PER_US);
++	local_irq_restore(flags);
++	return ret;
++}
++
++static void flash_invalidate(struct esp32s3_flash *f, loff_t ofs, size_t len)
++{
++	u32 start = (__force u32)f->mem + round_down((u32)ofs, DCACHE_LINE);
++	u32 end = (__force u32)f->mem + round_up((u32)ofs + len, DCACHE_LINE);
++	unsigned long flags;
++
++	local_irq_save(flags);
++	writel(start, f->cache + DCACHE_SYNC_ADDR);
++	writel((end - start) / DCACHE_LINE, f->cache + DCACHE_SYNC_LINES);
++	writel(DCACHE_INVALIDATE, f->cache + DCACHE_SYNC_CTRL);
++	while (!(readl(f->cache + DCACHE_SYNC_CTRL) & DCACHE_SYNC_DONE))
++		cpu_relax();
++	local_irq_restore(flags);
++}
++
++static int flash_program(struct esp32s3_flash *f, u32 addr, const u32 *w, u32 n)
++{
++	int ret, i;
++
++	ret = flash_write_enable(f);
++	if (ret)
++		return ret;
++	for (i = 0; i < DIV_ROUND_UP(n, 4); i++)
++		writel(w[i], f->spi + SPI_W0 + i * 4);
++	writel(n * 8 - 1, f->spi + SPI_MOSI_DLEN);
++	writel(addr, f->spi + SPI_ADDR);
++	flash_busy(f, SPI_USER_ADDR | SPI_USER_MOSI, OP_PP, 0);
++	return 0;
++}
++
++static int flash_erase_block(struct esp32s3_flash *f, u32 addr)
++{
++	static const u32 zero[2];
++	int ret, slices = 0;
++	u32 suspended;
++
++	/*
++	 * Erase works through the block in order, and zeroes it first.  If it is
++	 * cut short then JFFS2 may find an intact summary at the end of the block
++	 * that describes nodes which are gone.  Destroy the summary marker first.
++	 */
++	ret = flash_program(f, addr + FLASH_ERASE_SIZE - sizeof(zero), zero, sizeof(zero));
++	if (ret)
++		return ret;
++
++	ret = flash_write_enable(f);
++	if (ret)
++		return ret;
++	writel(addr, f->spi + SPI_ADDR);
++	suspended = flash_busy(f, SPI_USER_ADDR, OP_BE_32K, ERASE_SLICE_US);
++	while (suspended && (flash_read_reg(f, OP_RDSR2, 1) & SR2_SUS)) {
++		if (++slices > ERASE_SLICES_MAX)
++			return -EIO;
++		cond_resched();
++		suspended = flash_busy(f, 0, OP_RESUME, ERASE_SLICE_US);
++	}
++	return 0;
++}
++
++static int esp32s3_flash_erase(struct mtd_info *mtd, struct erase_info *ei)
++{
++	struct esp32s3_flash *f = mtd->priv;
++	u32 addr = ei->addr, end = ei->addr + ei->len;
++	int ret = 0;
++
++	if (!IS_ALIGNED(addr | end, FLASH_ERASE_SIZE))
++		return -EINVAL;
++
++	mutex_lock(&f->lock);
++	for (; addr < end && !ret; addr += FLASH_ERASE_SIZE) {
++		ret = flash_erase_block(f, addr);
++		flash_invalidate(f, addr, FLASH_ERASE_SIZE);
++		if (ret)
++			ei->fail_addr = addr;
++	}
++	mutex_unlock(&f->lock);
++	return ret;
++}
++
++static int esp32s3_flash_write(struct mtd_info *mtd, loff_t to, size_t len,
++			       size_t *retlen, const u_char *buf)
++{
++	struct esp32s3_flash *f = mtd->priv;
++	int ret = 0;
++
++	mutex_lock(&f->lock);
++	while (len) {
++		size_t n = min3(len, (size_t)SPI_FIFO,
++				(size_t)(FLASH_PAGE - ((u32)to & (FLASH_PAGE - 1))));
++		u32 w[SPI_FIFO / 4];
++
++		memcpy(w, buf, n);
++		ret = flash_program(f, to, w, n);
++		if (ret)
++			break;
++		flash_invalidate(f, to, n);
++		to += n;
++		buf += n;
++		len -= n;
++		*retlen += n;
++	}
++	mutex_unlock(&f->lock);
++	return ret;
++}
++
++static int esp32s3_flash_read(struct mtd_info *mtd, loff_t from, size_t len,
++			      size_t *retlen, u_char *buf)
++{
++	struct esp32s3_flash *f = mtd->priv;
++
++	mutex_lock(&f->lock);
++	memcpy(buf, (__force void *)f->mem + from, len);
++	mutex_unlock(&f->lock);
++	*retlen = len;
++	return 0;
++}
++
++static int esp32s3_flash_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct resource *mem;
++	struct esp32s3_flash *f;
++	u32 id;
++
++	f = devm_kzalloc(dev, sizeof(*f), GFP_KERNEL);
++	if (!f)
++		return -ENOMEM;
++	f->spi = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(f->spi))
++		return PTR_ERR(f->spi);
++	f->cache = devm_platform_ioremap_resource(pdev, 1);
++	if (IS_ERR(f->cache))
++		return PTR_ERR(f->cache);
++	/* The read-only XIP map owns this window too, so don't claim it */
++	mem = platform_get_resource(pdev, IORESOURCE_MEM, 2);
++	if (!mem)
++		return -EINVAL;
++	f->mem = (__force void __iomem *)mem->start;
++	mutex_init(&f->lock);
++
++	flash_setup(f);
++	id = flash_read_reg(f, OP_RDID, 3);
++	if (!id || id == 0xffffff)
++		return dev_err_probe(dev, -ENODEV, "no flash found\n");
++
++	f->mtd.name = "spi-flash";
++	f->mtd.type = MTD_NORFLASH;
++	f->mtd.flags = MTD_CAP_NORFLASH;
++	f->mtd.size = resource_size(mem);
++	f->mtd.erasesize = FLASH_ERASE_SIZE;
++	f->mtd.writesize = 1;
++	f->mtd.writebufsize = FLASH_PAGE;
++	f->mtd.priv = f;
++	f->mtd.owner = THIS_MODULE;
++	f->mtd.dev.parent = dev;
++	f->mtd._erase = esp32s3_flash_erase;
++	f->mtd._read = esp32s3_flash_read;
++	f->mtd._write = esp32s3_flash_write;
++	mtd_set_of_node(&f->mtd, dev->of_node);
++
++	dev_info(dev, "flash id %02x %02x%02x\n", id & 0xff,
++		 (id >> 8) & 0xff, id >> 16);
++	return mtd_device_register(&f->mtd, NULL, 0);
++}
++
++static const struct of_device_id esp32s3_flash_match[] = {
++	{ .compatible = "esp,esp32s3-flash" },
++	{ }
++};
++
++static struct platform_driver esp32s3_flash_driver = {
++	.probe = esp32s3_flash_probe,
++	.driver = {
++		.name = "esp32s3-flash",
++		.of_match_table = esp32s3_flash_match,
++		.suppress_bind_attrs = true,
++	},
++};
++builtin_platform_driver(esp32s3_flash_driver);
++
++MODULE_DESCRIPTION("ESP32-S3 XIP-safe flash writes");
++MODULE_LICENSE("GPL");
+-- 
+2.34.1
+

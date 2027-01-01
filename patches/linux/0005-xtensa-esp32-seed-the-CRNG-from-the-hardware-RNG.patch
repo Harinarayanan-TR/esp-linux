@@ -1,0 +1,60 @@
+From d1b1759c932e038cac9ac7370bae346f0b10ab82 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 1 Jan 2027 15:15:52 +0530
+Subject: [PATCH 5/8] xtensa: esp32: seed the CRNG from the hardware RNG
+
+---
+ arch/xtensa/include/asm/archrandom.h | 41 ++++++++++++++++++++++++++++
+ 1 file changed, 41 insertions(+)
+ create mode 100644 arch/xtensa/include/asm/archrandom.h
+
+diff --git a/arch/xtensa/include/asm/archrandom.h b/arch/xtensa/include/asm/archrandom.h
+new file mode 100644
+index 000000000..19c8111f2
+--- /dev/null
++++ b/arch/xtensa/include/asm/archrandom.h
+@@ -0,0 +1,41 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#ifndef _XTENSA_ARCHRANDOM_H
++#define _XTENSA_ARCHRANDOM_H
++
++#ifdef CONFIG_XTENSA_PLATFORM_ESP32
++#include <asm/timex.h>
++
++#define ESP32S3_RND_REG		0x6003507c
++/*
++ * With the SAR ADC noise source enabled (the boot loader must turn it on) the RNG
++ * gathers about 1 bit of entropy per microsecond: take 32us for each word,
++ * XORing everything read meanwhile. Cycles are for the 240MHz maximum clock.
++ */
++#define ESP32S3_RND_CYCLES	(32 * 240)
++
++static inline size_t __must_check arch_get_random_longs(unsigned long *v, size_t max_longs)
++{
++	return 0;
++}
++
++static inline size_t __must_check arch_get_random_seed_longs(unsigned long *v, size_t max_longs)
++{
++	volatile u32 *rnd = (volatile u32 *)ESP32S3_RND_REG;
++	unsigned long start, val;
++
++	if (!max_longs)
++		return 0;
++
++	val = *rnd;
++	start = get_ccount();
++	do {
++		val ^= *rnd;
++	} while (get_ccount() - start < ESP32S3_RND_CYCLES);
++	*v = val;
++	return 1;
++}
++#else
++#include <asm-generic/archrandom.h>
++#endif
++
++#endif /* _XTENSA_ARCHRANDOM_H */
+-- 
+2.34.1
+

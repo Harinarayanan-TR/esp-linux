@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.16)
+set(EXCLUDE_COMPONENTS mqtt json openthread spiffs esp_wifi wpa_supplicant esp_coex esp_phy bt wifi_provisioning protocomm esp_https_ota esp_http_client espcoredump)
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+idf_build_set_property(MINIMAL_BUILD ON)
+project(linuxboot)

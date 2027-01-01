@@ -1,0 +1,5 @@
+# Shell first: the mounts below do not hold up the prompt
+::sysinit:/etc/init.d/rcS
+ttyS0::respawn:-/bin/sh
+::ctrlaltdel:/sbin/reboot
+::shutdown:/bin/umount -a -r

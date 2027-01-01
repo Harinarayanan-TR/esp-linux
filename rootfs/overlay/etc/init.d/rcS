@@ -1,0 +1,12 @@
+#!/bin/sh
+# One program launch for all mounts; the kernel sets the host name (CONFIG_DEFAULT_HOSTNAME)
+mount -a 2>/dev/null
+if [ ! -d /data/local ]; then
+	# First boot with an empty data partition
+	mkdir -p /data/root /data/home /data/var/log /data/etc /data/local/bin
+	cp -a /etc/. /data/etc/
+	for d in root home etc var; do mount -o bind /data/$d /$d; done
+	mount -o bind /data/local /usr/local
+fi
+# Your own start-up script, if there is one
+[ -x /etc/rc.local ] && /etc/rc.local &

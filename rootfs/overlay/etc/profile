@@ -1,0 +1,2 @@
+export PATH=/root/bin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin HOME=/root PS1='esp32s3:\w# '
+cd

@@ -1,0 +1,22 @@
+# Fetched or built by tools/setup-sources.sh and the build scripts
+/src/
+/dl/
+/build/
+/toolchain/
+/tools/espressif*/
+/tools/venv/
+/logs/
+__pycache__/
+/loader/sdkconfig
+/loader/sdkconfig.old
+/rootfs/overlay/bin/hello-esp
+/tools/camprobe/probe.bin
+/tools/camprobe/probe.elf
+
+# Never publish: dump of the vendor's firmware, which is not ours to distribute
+/backup/
+*.bin
+
+# One-off experiments, superseded by docker/rootfs.sh
+/docker/static-try.sh
+/tools/static-test.sh

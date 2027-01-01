@@ -1,0 +1,90 @@
+From e0f4284e94061742b59f6a051e60adedafdf179e Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 1 Jan 2027 14:23:39 +0530
+Subject: [PATCH 4/8] xtensa: esp32: kernel data in internal SRAM
+
+---
+ arch/xtensa/Kconfig                         |  6 ++++++
+ arch/xtensa/configs/esp32s3_crazy_defconfig |  6 ++++--
+ arch/xtensa/mm/init.c                       | 16 ++++++++++++++++
+ 3 files changed, 26 insertions(+), 2 deletions(-)
+
+diff --git a/arch/xtensa/Kconfig b/arch/xtensa/Kconfig
+index 0a44bc616..a4686f332 100644
+--- a/arch/xtensa/Kconfig
++++ b/arch/xtensa/Kconfig
+@@ -459,6 +459,12 @@ config ESP32_HOT_TEXT_ADDR
+ 	depends on ESP32_HOT_TEXT_IRAM
+ 	default 0x4037d000
+ 
++config ESP32_DATA_IRAM
++	bool "Keep kernel data in internal SRAM"
++	depends on XTENSA_PLATFORM_ESP32
++	help
++	  Say Y when XIP_DATA_ADDR points to internal SRAM rather than PSRAM.
++
+ config PLATFORM_NR_IRQS
+ 	int
+ 	default 3 if XTENSA_PLATFORM_XT2000
+diff --git a/arch/xtensa/configs/esp32s3_crazy_defconfig b/arch/xtensa/configs/esp32s3_crazy_defconfig
+index 7465bd80b..ab08679e5 100644
+--- a/arch/xtensa/configs/esp32s3_crazy_defconfig
++++ b/arch/xtensa/configs/esp32s3_crazy_defconfig
+@@ -2,7 +2,7 @@ CONFIG_LOCALVERSION="-crazy"
+ CONFIG_HZ_PERIODIC=y
+ CONFIG_HIGH_RES_TIMERS=y
+ CONFIG_PREEMPT_NONE=y
+-CONFIG_LOG_BUF_SHIFT=14
++CONFIG_LOG_BUF_SHIFT=13
+ CONFIG_CC_OPTIMIZE_FOR_SIZE=y
+ CONFIG_LD_DEAD_CODE_DATA_ELIMINATION=y
+ CONFIG_EXPERT=y
+@@ -21,6 +21,7 @@ CONFIG_EXPERT=y
+ # CONFIG_MEMBARRIER is not set
+ # CONFIG_RSEQ is not set
+ # CONFIG_KALLSYMS is not set
++# CONFIG_LOCALVERSION_AUTO is not set
+ CONFIG_SLUB_TINY=y
+ # CONFIG_SUSPEND is not set
+ CONFIG_XTENSA_VARIANT_CUSTOM=y
+@@ -36,7 +37,7 @@ CONFIG_MEMMAP_CACHEATTR=0xffff222f
+ CONFIG_KERNEL_LOAD_ADDRESS=0x42010000
+ CONFIG_XTENSA_VECTORS_SEPARATE=y
+ CONFIG_VECTORS_ADDR=0x4037c000
+-CONFIG_XIP_DATA_ADDR=0x3d800000
++CONFIG_XIP_DATA_ADDR=0x3fcbe000
+ CONFIG_DEFAULT_MEM_START=0x3d800000
+ # CONFIG_SECCOMP is not set
+ # CONFIG_STACKPROTECTOR is not set
+@@ -93,3 +94,4 @@ CONFIG_PRINT_USER_CODE_ON_UNHANDLED_EXCEPTION=y
+ CONFIG_PANIC_TIMEOUT=0
+ # CONFIG_RUNTIME_TESTING_MENU is not set
+ CONFIG_ESP32_HOT_TEXT_IRAM=y
++CONFIG_ESP32_DATA_IRAM=y
+diff --git a/arch/xtensa/mm/init.c b/arch/xtensa/mm/init.c
+index 7b5f82932..5113c0f1e 100644
+--- a/arch/xtensa/mm/init.c
++++ b/arch/xtensa/mm/init.c
+@@ -200,3 +200,19 @@ static const pgprot_t protection_map[16] = {
+ };
+ DECLARE_VM_GET_PAGE_PROT
+ #endif
++
++#ifdef CONFIG_ESP32_DATA_IRAM
++/*
++ * Kernel data lives in internal SRAM outside of the page allocator's memory:
++ * there are no struct pages for the init sections, so they can't be freed.
++ */
++void free_initmem(void)
++{
++}
++
++/* empty_zero_page is linked outside of managed memory too, use a real page */
++void __init arch_setup_zero_pages(void)
++{
++	__zero_page = virt_to_page(memblock_alloc_or_panic(PAGE_SIZE, PAGE_SIZE));
++}
++#endif
+-- 
+2.34.1
+

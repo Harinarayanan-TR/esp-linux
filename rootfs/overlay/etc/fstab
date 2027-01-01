@@ -1,0 +1,9 @@
+proc              /proc       proc   defaults  0 0
+sysfs             /sys        sysfs  defaults  0 0
+tmpfs             /tmp        tmpfs  defaults  0 0
+mtd:data          /data       jffs2  noatime   0 0
+/data/root        /root       none   bind      0 0
+/data/home        /home       none   bind      0 0
+/data/etc         /etc        none   bind      0 0
+/data/var         /var        none   bind      0 0
+/data/local       /usr/local  none   bind      0 0
