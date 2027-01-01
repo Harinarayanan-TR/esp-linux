@@ -11,8 +11,8 @@ Unless stated otherwise below, this project is licensed under GPL-2.0-only (see 
 | `patches/busybox/` | GPL-2.0 | changes to BusyBox, taken unmodified from Buildroot |
 | `rootfs/busybox.config` | GPL-2.0 | generated from BusyBox's configuration files |
 | `rootfs/fdpic-xip.ld` | FSF all-permissive | modified binutils linker script; its notice is kept |
-| `loader/` | Apache-2.0 | linked with ESP-IDF, which is Apache-2.0 |
-| `docker/`, `tools/`, `examples/`, `docs/`, `rootfs/overlay/`, top-level scripts | GPL-2.0-only | the project's main licence |
+| `loader/`, `tools/camprobe/` | Apache-2.0 | linked with ESP-IDF, which is Apache-2.0 |
+| `docker/`, `tools/` (except `tools/camprobe/`), `examples/`, `docs/`, `rootfs/overlay/`, top-level scripts | GPL-2.0-only | the project's main licence |
 
 Fetched during the build, not part of this repository:
 
