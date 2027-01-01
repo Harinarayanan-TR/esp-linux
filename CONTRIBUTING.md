@@ -29,6 +29,3 @@ decides.
 
 **Results from another board** are especially useful. Include the exact module, its flash and PSRAM size, and the output of
 `tools/bootlog.py` and `tools/soak.py`. Check logs for private data first.
-
-Until the licence for the project's own files is decided (see [docs/licensing.md](docs/licensing.md)), pull requests to those files
-may have to wait.
