@@ -2,8 +2,7 @@
 
 This is an engineer's summary, not legal advice.
 
-**No licence has been chosen yet for the files written for this project.** Until there is a `LICENSE` file at the top level, they
-may be read here but not reused. The parts below already have a licence that does not depend on that choice.
+Unless stated otherwise below, this project is licensed under GPL-2.0-only (see `LICENSE`). The boot loader in `loader/` is licensed under Apache-2.0 (see `loader/LICENSE`).
 
 | Part | Licence | Why |
 |---|---|---|
@@ -12,8 +11,8 @@ may be read here but not reused. The parts below already have a licence that doe
 | `patches/busybox/` | GPL-2.0 | changes to BusyBox, taken unmodified from Buildroot |
 | `rootfs/busybox.config` | GPL-2.0 | generated from BusyBox's configuration files |
 | `rootfs/fdpic-xip.ld` | FSF all-permissive | modified binutils linker script; its notice is kept |
-| `loader/` | pending | linked with ESP-IDF, which is Apache-2.0 |
-| `docker/`, `tools/`, `examples/`, `docs/`, `rootfs/overlay/`, top-level scripts | pending | |
+| `loader/`, `tools/camprobe/` | Apache-2.0 | linked with ESP-IDF, which is Apache-2.0 |
+| `docker/`, `tools/` (except `tools/camprobe/`), `examples/`, `docs/`, `rootfs/overlay/`, top-level scripts | GPL-2.0-only | the project's main licence |
 
 Fetched during the build, not part of this repository:
 
