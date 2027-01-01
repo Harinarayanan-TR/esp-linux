@@ -2,10 +2,9 @@
 
 Developed on Ubuntu 22.04, x86-64, with 4 CPU cores and 8 GB RAM.
 
-**What has been checked:** on 1 January 2027, a fresh clone was set up and the loader, kernel and root file system were built from it on
-that machine. The results match the build that [was tested on the board](testing.md), apart from build times, version strings and
-directory permissions. **Not checked:** building the cross compiler with the published `docker/toolchain.sh` (an existing build of it
-was reused), a different computer, and flashing the images made from the fresh clone. If a step fails, please report it.
+**What has been checked:** on 1 January 2027, every step below was run from a fresh clone on that machine: sources, cross compiler,
+loader, kernel, root file system and the unfinished radio firmware. The loader, kernel and root file system were flashed and
+[tested on the board](testing.md). **Not checked:** a different computer. If a step fails, please report it.
 
 Besides Docker you need `git curl patch make gcc flex bison bc
 python3-venv` and zlib headers on the host. Your user needs access to the serial port (group `dialout`).
@@ -34,7 +33,8 @@ Espressif's compiler under `tools/espressif/`. It can be run again after a netwo
 ## 3. Compilers
 
 Two are needed: Espressif's bare-metal compiler for the loader and kernel (installed above), and a Linux one for programs, which
-`docker/toolchain.sh` builds with crosstool-NG and uClibc-ng. The container must see the project at the same path as the host:
+`docker/toolchain.sh` builds with crosstool-NG and uClibc-ng in one to two hours (73 minutes in the last run). It only runs inside
+the container. The container must see the project at the same path as the host:
 
 ```sh
 docker build -t esp-linux-build --build-arg UID=$(id -u) --build-arg GID=$(id -g) docker

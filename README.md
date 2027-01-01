@@ -1,7 +1,8 @@
 # esp-linux: native Linux 7.4 on an ESP32-S3
 
 Linux compiled for the ESP32-S3's own Xtensa processor: no emulator, no virtual machine, no MMU.
-The kernel and BusyBox execute in place from flash. From reset to a shell prompt takes about **210 ms**.
+The kernel and BusyBox execute in place from flash. From reset to a shell prompt takes about **210 ms**
+([203 to 223 ms](docs/testing.md), depending on how full the storage is).
 
 > [!WARNING]
 > **This is a research project.** It is an experiment to see how far Linux can be pushed on a microcontroller. It is not a
@@ -44,7 +45,7 @@ git clone https://github.com/Harinarayanan-TR/esp-linux && cd esp-linux
 tools/setup-sources.sh                                   # fetch pinned sources, apply the patches
 docker build -t esp-linux-build --build-arg UID=$(id -u) --build-arg GID=$(id -g) docker
 D="docker run --rm -v $PWD:$PWD esp-linux-build"
-$D $PWD/docker/toolchain.sh                              # cross compiler: the slow part, about two hours on 4 cores
+$D $PWD/docker/toolchain.sh                              # cross compiler: the slow part, one to two hours on 4 cores
 ./build-kernel.sh esp32s3_crazy_defconfig && ./build-kernel.sh
 $D $PWD/docker/rootfs.sh
 loader/build.sh
