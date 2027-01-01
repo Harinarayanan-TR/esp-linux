@@ -13,8 +13,8 @@ def reset():
     s.rts = True; time.sleep(.05); s.reset_input_buffer(); s.rts = False; t = time.perf_counter()
     b = until(P, 3); return time.perf_counter() - t if b else None
 def cmd(c, tmo=5):
-    s.reset_input_buffer(); s.write(c.encode() + b'; echo END$((1+1))\n'); b = until(b'END2', tmo); until(P, 1)
-    return None if b is None else b.decode('latin1').split('\n', 1)[-1].replace('END2', '').strip()
+    s.reset_input_buffer(); s.write(b'echo B$((0+1)); ' + c.encode() + b'; echo E$((1+1))\n'); b = until(b'E2\r\n', tmo)
+    return 'TIMEOUT' if b is None else b.decode('latin1').split('B1\r\n', 1)[-1].split('E2\r\n')[0].replace('\r', '').strip()
 n = int(sys.argv[1]) if len(sys.argv) > 1 else 30
 r = [reset() for _ in range(n)]; ok = [x for x in r if x]
 print('resets: %d/%d reached a shell, min %.0f median %.0f max %.0f ms' % (len(ok), n, min(ok)*1e3, statistics.median(ok)*1e3, max(ok)*1e3))

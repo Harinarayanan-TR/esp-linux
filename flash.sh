@@ -2,7 +2,7 @@
 # flash.sh [loader] [kernel] [rootfs]: write only the named parts
 R=$(cd "$(dirname "$0")" && pwd); A=()
 for p in "$@"; do case $p in
- loader) A+=(0x0 $R/build/loader/bootloader/bootloader.bin);;
+ loader) A+=(0x0 $R/build/loader${PROFILE:+-profile}/bootloader/bootloader.bin);;
  kernel) A+=(0x10000 $R/build/linux/arch/xtensa/boot/xipImage);;
  rootfs) A+=(0x400000 $R/build/rootfs.cramfs);;
 esac; done

@@ -22,3 +22,9 @@ target_linker_script(${COMPONENT_LIB} INTERFACE "${scripts}")
 # these the timing tuning compiles out and PSRAM silently stays at 20 MHz.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE
     CONFIG_SPIRAM=1 CONFIG_SPIRAM_MODE_OCT=1 CONFIG_SPIRAM_SPEED_80M=1 CONFIG_SPIRAM_SPEED=80)
+
+# PROFILE=<milliseconds> loader/build.sh: sample the kernel from the second core
+if(DEFINED ENV{PROFILE})
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE PROFILE=$ENV{PROFILE})
+    target_compile_options(${COMPONENT_LIB} PRIVATE -mtext-section-literals)
+endif()

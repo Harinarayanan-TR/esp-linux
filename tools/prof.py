@@ -11,7 +11,7 @@ A=[s[0] for s in syms]; c={}; tot=0
 for m in re.finditer(r'P ([0-9a-f]{8}) (\d+)',open(sys.argv[1]).read()):
     a,k=int(m[1],16)+16,int(m[2]); tot+=k
     i=bisect.bisect_right(A,a)-1; s=syms[i]; c[s]=c.get(s,0)+k
-m=re.search(r'PROF n (\d+) other (\d+)',open(sys.argv[1]).read()); print('samples',m[1],'outside text',m[2],'in text',tot)
+m=re.search(r'PROF n (\d+) other (\d+)(?: lost (\d+))?',open(sys.argv[1]).read()); print('samples',m[1],'outside text',m[2],'in text',tot,'lost (table full)',m[3] or 0)
 r=sorted(c.items(),key=lambda x:-x[1]); cum=sz=0
 for i,(s,k) in enumerate(r):
     cum+=k; sz+=s[1]

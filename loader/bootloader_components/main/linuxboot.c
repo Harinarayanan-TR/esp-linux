@@ -97,56 +97,98 @@ static uint32_t rtc_us(void)
 
 #ifdef PROFILE
 /*
- * Core 1 samples core 0's PC through the debug-assist recorder and builds a
- * histogram in internal SRAM Linux does not use. Zero overhead for core 0.
+ * Core 1 samples core 0's PC through the debug-assist recorder and counts the
+ * samples in 32-byte bins. Zero overhead for core 0.
+ *
+ * Everything core 1 needs must lie above the kernel's data in internal SRAM
+ * (_xip_end in System.map) and below core 1's ROM stack (0x3fced710). The rest
+ * of the loader is overwritten as soon as Linux starts, so the code is copied.
  */
 #include "soc/assist_debug_reg.h"
 #include "soc/system_reg.h"
 #include "hal/cpu_utility_ll.h"
 #include "esp32s3/rom/ets_sys.h"
 #include "esp_rom_uart.h"
-#define PROF_BINS	0xc000			/* 32-byte bins: 1.5 MB of text */
-#define prof		((volatile uint16_t *)0x3fcc0000)
+#define PROF_MEM	0x3fce5000		/* strings, then code */
+#define PROF_CODE	(PROF_MEM + 0x80)
+#define PROF_TAB	0x3fce5800		/* open hash: bin << 16 | count */
+#define PROF_TAB_END	0x3fced000
+#define PROF_SLOTS	((PROF_TAB_END - PROF_TAB) / 4)
+#define prof		((volatile uint32_t *)PROF_TAB)
+#define DRAM_TO_IRAM	0x6f0000
 #define PROF_HOT	0x2000			/* first bins: 256 KB of IRAM */
 #ifndef PROFILE_FROM
 #define PROFILE_FROM 0
 #endif
-static void __attribute__((noreturn)) prof_core1(void)
+static const char prof_s1[] = "\nPROF n %u other %u lost %u\n", prof_s2[] = "P %x %u\n", prof_s3[] = "PROFEND\n";
+#define PROF_S1		((char *)PROF_MEM)
+#define PROF_S2		((char *)PROF_MEM + 0x30)
+#define PROF_S3		((char *)PROF_MEM + 0x40)
+
+/* Runs from a copy: no calls except into ROM, no data of the loader. Needs -mtext-section-literals */
+static void __attribute__((noreturn, noinline, section(".iram1.prof"))) prof_core1(void)
 {
-	uint32_t other = 0, n = 0, t0 = esp_cpu_get_cycle_count();
+	uint32_t other = 0, lost = 0, n = 0, t0 = esp_cpu_get_cycle_count();
 	uint32_t d;
 
+	/* The table covers core 0's loader stack: wait until core 0 is in the kernel */
+	while ((REG_READ(ASSIST_DEBUG_CORE_0_RCD_PDEBUGPC_REG) >> 24) != 0x42)
+		;
+	for (uint32_t i = 0; i < PROF_SLOTS; i++)
+		prof[i] = 0;
 	while ((d = esp_cpu_get_cycle_count() - t0) < PROFILE * 240000u) {
 		uint32_t pc = REG_READ(ASSIST_DEBUG_CORE_0_RCD_PDEBUGPC_REG);
 		uint32_t bin = (pc >> 24) == 0x42 ? ((pc - FLASH_IBUS - LINUX_FLASH_OFFSET) >> 5) + PROF_HOT
 						  : (pc - 0x4037c000) >> 5;
 		if ((pc >> 24) != 0x42 && bin >= PROF_HOT)
-			bin = PROF_BINS;
+			bin = 0x10000;
 		if (d < PROFILE_FROM * 240000u)
 			continue;
 		n++;
-		if (bin >= PROF_BINS)
+		if (bin > 0xffff) {
 			other++;
-		else if (prof[bin] != 0xffff)
-			prof[bin]++;
+			continue;
+		}
+		uint32_t i = bin * 40503u % PROF_SLOTS, rare = i, tries = 0, v;
+		while ((v = prof[i]) && v >> 16 != bin && ++tries < 16) {
+			if ((v & 0xffff) < (prof[rare] & 0xffff))
+				rare = i;
+			i = i + 1 < PROF_SLOTS ? i + 1 : 0;
+		}
+		if (v && v >> 16 != bin) {	/* full here: evict the rarest neighbour */
+			lost += prof[rare] & 0xffff;
+			i = rare;
+			v = 0;
+		}
+		if ((v & 0xffff) != 0xffff)
+			prof[i] = (bin << 16 | (v & 0xffff)) + 1;
 	}
 	while (esp_cpu_get_cycle_count() - t0 < (PROFILE + 300) * 240000u)
 		;
-	esp_rom_printf("\nPROF n %u other %u\n", n, other);
-	for (uint32_t i = 0; i < PROF_BINS; i++)
-		if (prof[i])
-			esp_rom_printf("P %x %u\n", i < PROF_HOT ? 0x4037c000 + i * 32 : FLASH_IBUS + LINUX_FLASH_OFFSET + (i - PROF_HOT) * 32, prof[i]);
-	esp_rom_printf("PROFEND\n");
+	esp_rom_printf(PROF_S1, n, other, lost);
+	for (uint32_t i = 0; i < PROF_SLOTS; i++) {
+		uint32_t v = prof[i], bin = v >> 16;
+		if (v)
+			esp_rom_printf(PROF_S2, bin < PROF_HOT ? 0x4037c000 + bin * 32 : FLASH_IBUS + LINUX_FLASH_OFFSET + (bin - PROF_HOT) * 32, v & 0xffff);
+	}
+	esp_rom_printf(PROF_S3);
 	for (;;)
 		;
 }
 
 static void prof_start(void)
 {
-	memset((void *)prof, 0, PROF_BINS * 2);
+	memcpy(PROF_S1, prof_s1, sizeof(prof_s1));
+	memcpy(PROF_S2, prof_s2, sizeof(prof_s2));
+	memcpy(PROF_S3, prof_s3, sizeof(prof_s3));
+	/* Literals precede the code by less than 256 bytes: copy them along */
+	uint32_t from = ((uint32_t)prof_core1 & ~3u) - 0x100;
+	volatile uint32_t *to = (void *)PROF_CODE;
+	for (int i = 0; i < (PROF_TAB - PROF_CODE) / 4; i++)
+		to[i] = ((volatile uint32_t *)from)[i];
 	cpu_utility_ll_enable_debug(0);
 	cpu_utility_ll_enable_record(0);
-	ets_set_appcpu_boot_addr((uint32_t)prof_core1);
+	ets_set_appcpu_boot_addr((uint32_t)prof_core1 - from + PROF_CODE + DRAM_TO_IRAM);
 	REG_SET_BIT(SYSTEM_CORE_1_CONTROL_0_REG, SYSTEM_CONTROL_CORE_1_CLKGATE_EN);
 	REG_CLR_BIT(SYSTEM_CORE_1_CONTROL_0_REG, SYSTEM_CONTROL_CORE_1_RUNSTALL);
 	REG_SET_BIT(SYSTEM_CORE_1_CONTROL_0_REG, SYSTEM_CONTROL_CORE_1_RESETING);

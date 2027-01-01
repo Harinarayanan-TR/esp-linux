@@ -10,4 +10,4 @@ cat > loader/bootloader_components/main/tune.h <<X
 #define TUNE_D_LINE $6
 #define TUNE_TEXT_KB ${7:-0}
 X
-loader/build.sh 2>&1 | grep -E 'error|undefined'; ./flash.sh loader 2>&1 | grep -E 'rror|fatal'; echo "$* => $(tools/bench.sh "${STOP:-Kernel panic}" 3)"
+loader/build.sh 2>&1 | grep -E 'error|undefined'; ./flash.sh loader 2>&1 | grep -E 'rror|fatal'; echo "$* => $(tools/bench.sh "${STOP:-esp32s3:}" 3)"
