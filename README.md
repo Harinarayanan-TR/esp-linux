@@ -103,7 +103,8 @@ forward to 7.4 and adds the fast boot path and writable storage. See [CREDITS.md
 | `patches/linux/` | GPL-2.0, like Linux. Xtensa core headers inside: MIT-style |
 | `patches/busybox/`, `rootfs/busybox.config` | GPL-2.0, like BusyBox |
 | `rootfs/fdpic-xip.ld` | FSF all-permissive |
-| `loader/`, `docker/`, `tools/`, `examples/`, `docs/`, `rootfs/overlay/`, top-level files | **not chosen yet: no permission to reuse is granted until a `LICENSE` file appears** |
+| `loader/` | Apache-2.0, see `loader/LICENSE` |
+| `docker/`, `tools/`, `examples/`, `docs/`, `rootfs/overlay/`, top-level files | GPL-2.0-only, see `LICENSE` |
 
 Sources fetched during the build keep their own licences. Details and the duties when passing on binaries:
 [docs/licensing.md](docs/licensing.md).
