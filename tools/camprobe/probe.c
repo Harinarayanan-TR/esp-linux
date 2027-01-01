@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
 /* RAM-only camera probe: clock each known ESP32-S3 camera pinout, read sensor IDs over SCCB */
 #include <stdint.h>
 #include "soc/soc.h"
