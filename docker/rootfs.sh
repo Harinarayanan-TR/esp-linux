@@ -13,6 +13,8 @@ cmp -s $B/.config.want $B/.config.src || { cp $B/.config.want $B/.config; yes ''
 $M -j4 install
 ${X}readelf -lW $B/busybox | grep -q INTERP && { echo 'busybox is not static'; exit 1; }
 R=$W/build/rootfs; rm -rf $R; mkdir -p $R/lib; cp -a $B/_install/. $R/; cp -a $W/rootfs/overlay/. $R/
+# Mount points. Git does not keep empty directories, so they are not in the overlay
+mkdir -p $R/{data,dev,home,mnt,proc,root,sys,tmp,var,usr/local}
 # Test program used by tools/soak.py and tools/fstest.py
 $T/bin/${X}gcc -Os -static -pthread -s -Wl,-z,stack-size=32768 -Wl,-z,separate-code -Wl,-T,$W/rootfs/fdpic-xip.ld $W/examples/hello.c -o $R/bin/hello-esp
 S=$(${X}gcc -print-sysroot); cp -a $S/lib/*.so* $R/lib/ ; ${X}strip $R/lib/*.so* 2>/dev/null || true

@@ -1,7 +1,13 @@
 # Building and flashing
 
-Developed on Ubuntu 22.04, x86-64, with 4 CPU cores and 8 GB RAM. **These steps have not been run from start to finish on a clean
-machine yet.** If one fails, please report it. Besides Docker you need `git curl patch make gcc flex bison bc
+Developed on Ubuntu 22.04, x86-64, with 4 CPU cores and 8 GB RAM.
+
+**What has been checked:** on 1 January 2027, a fresh clone was set up and the loader, kernel and root file system were built from it on
+that machine. The results match the build that [was tested on the board](testing.md), apart from build times, version strings and
+directory permissions. **Not checked:** building the cross compiler with the published `docker/toolchain.sh` (an existing build of it
+was reused), a different computer, and flashing the images made from the fresh clone. If a step fails, please report it.
+
+Besides Docker you need `git curl patch make gcc flex bison bc
 python3-venv` and zlib headers on the host. Your user needs access to the serial port (group `dialout`).
 
 Set `PORT` if your board is not `/dev/ttyACM0`, for example `PORT=/dev/ttyUSB0 ./flash.sh kernel`.
