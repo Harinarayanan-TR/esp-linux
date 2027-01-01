@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * linuxboot: 2nd-stage loader that the ESP32-S3 ROM starts directly.
  * Clocks -> octal PSRAM -> cache MMU -> jump to XIP Linux. No FreeRTOS, no app.
